@@ -1,7 +1,6 @@
 from typing import Dict, Set, List
 import random
 
-# This file as well as strategy.py should be the only ones you have to edit!
 
 
 def make_empty_graph(n: int) -> Dict[int, Set[int]]:
