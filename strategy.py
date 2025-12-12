@@ -47,6 +47,51 @@ class GreedyMaxDegreeStrategy(Strategy):
                 best_moves.append(mv)
         return random.choice(best_moves)
 
+def _minimax(self, state: GameState, depth: int, is_maximizing: bool, player: int) -> float:
+    # ARRÊT 1 : Profondeur 0 atteinte
+    if depth == 0:
+        return self._evaluate_state(state, player)
+    
+    current_player = player if is_maximizing else (1 - player)
+    legal_moves = self._get_legal_moves_list(state, current_player)
+    
+    # ARRÊT 2 : Pas de coups légaux = fin de partie
+    if not legal_moves:
+        if is_maximizing:
+            return -10000  # On perd
+        else:
+            return 10000   # Adversaire perd = on gagne
+    
+    # NIVEAU MAX : Notre tour
+    if is_maximizing:
+        max_eval = float('-inf')
+        for move in legal_moves:
+            # Simule le coup
+            new_state = state.copy()
+            apply_move(new_state, current_player, move)
+            
+            # Évalue récursivement (tour de l'adversaire = MIN)
+            eval_score = self._minimax(new_state, depth - 1, False, player)
+            
+            # Garde le meilleur score
+            max_eval = max(max_eval, eval_score)
+        return max_eval
+    
+    # NIVEAU MIN : Tour de l'adversaire
+    else:
+        min_eval = float('inf')
+        for move in legal_moves:
+            # Simule le coup adverse
+            new_state = state.copy()
+            apply_move(new_state, current_player, move)
+            
+            # Évalue récursivement (retour à notre tour = MAX)
+            eval_score = self._minimax(new_state, depth - 1, True, player)
+            
+            # L'adversaire choisit le pire pour nous
+            min_eval = min(min_eval, eval_score)
+        return min_eval
+
 
 # Registry of available strategies
 STRATEGIES = {
