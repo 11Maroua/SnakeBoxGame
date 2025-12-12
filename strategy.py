@@ -1,3 +1,6 @@
+#Groupe: NAIT SLIMANI Maroua & ABID Ikram M1 DS
+#Utilisation de LLM !!
+
 from typing import List, Optional
 from logic import GameState, Move, is_move_legal, apply_move
 import random
