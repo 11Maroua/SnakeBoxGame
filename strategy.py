@@ -4,13 +4,12 @@ import random
 
 
 class Strategy:
-    """Base class for all strategies."""
     def select_move(self, state: GameState, player: int, legal_moves: List[Move]) -> Optional[Move]:
         raise NotImplementedError
-
+    
 
 class RandomStrategy(Strategy):
-    """Pick a random legal move."""
+
     def select_move(self, state: GameState, player: int, legal_moves: List[Move]) -> Optional[Move]:
         if not legal_moves:
             return None
@@ -19,11 +18,9 @@ class RandomStrategy(Strategy):
 
 class GreedyMaxDegreeStrategy(Strategy):
     """
-    Pick the move that gives your endpoint the highest number
-    of free neighbors after the move.
+    Stratégie Greedy : choisit le coup qui maximise le nombre de voisins libres.
     """
     def _free_neighbors_after(self, state: GameState, player: int, move: Move) -> int:
-        # Simule le coup pour évaluer la situation future
         st = state.copy()
         apply_move(st, player, move)
         cur = move.to_node
@@ -48,84 +45,48 @@ class GreedyMaxDegreeStrategy(Strategy):
         return random.choice(best_moves)
 
 
-class MinimaxStrategy(Strategy):
+class ImprovedMonteCarloStrategy(Strategy):
     """
-    Stratégie Minimax avec profondeur 2.
+    Stratégie Monte Carlo avec des améliorations majeures inspiré du cours 
+    de Métaheuristiques.
     
-    PRINCIPE :
-    - Pour chaque coup possible, on simule ce qui se passerait si :
-      1. Je joue ce coup (niveau MAX)
-      2. L'adversaire répond avec son meilleur coup (niveau MIN)
-    - On évalue chaque scénario avec une fonction d'évaluation
-    - On choisit le coup qui nous garantit le meilleur score même si 
-      l'adversaire joue parfaitement contre nous
+    On a gardé le principe de base :
+    - Pour chaque coup possible, on simule N parties aléatoires
+    - On compte combien de fois on gagne avec ce coup
+    - On choisit le coup avec le meilleur taux de victoire
     
-    FONCTION D'ÉVALUATION :
-    Score = (mes_options - options_adversaire)
-    où options = nombre de coups légaux disponibles
+    LES idées qu'on a ajoutées:
     
-    Plus j'ai d'options et moins l'adversaire en a, mieux c'est !
+    1. Au lieu de jouer purement aléatoirement, on utilise l'heuristique 
+       (greedy) 70% du temps. Les simulations sont ainsi plus réalistes.
+    
+    2. Si un coup a un taux de victoire clairement inférieur aux autres après
+       30 simulations, on arrête de le tester (économie de temps).
+    
+    3. On s'est inspiré de réactive GRASP qu'on a vu en Métaheuristiques pour mieux choisir le nombre de simulations selon la situation :
+       - Début de partie : moins de simulations
+       - Fin de partie : plus de simulations (décisions critiques)
+       - Peu de choix : plus de simulations par coup
+       - Beaucoup de choix : moins de simulations par coup
     """
     
-    def __init__(self, depth: int = 2):
-        """
-        :param depth: Profondeur de recherche (2 = je joue puis adversaire répond)
-        """
-        self.depth = depth
+    def __init__(self, base_simulations: int = 100, max_depth: int = 200):
+        self.base_simulations = base_simulations
+        self.max_depth = max_depth
     
-    def _evaluate_state(self, state: GameState, player: int) -> float:
-        """
-        Évalue un état du jeu du point de vue du joueur.
+    def _heuristic_value(self, state: GameState, player: int, move: Move) -> float:
+        sim_state = state.copy()
+        apply_move(sim_state, player, move)
         
-        :param state: État du jeu à évaluer
-        :param player: Le joueur pour qui on évalue (nous)
-        :return: Score positif = bon pour nous, négatif = bon pour adversaire
-        """
-        opponent = 1 - player
+        endpoint = move.to_node
+        free_neighbors = sum(
+            1 for neighbor in sim_state.G[endpoint]
+            if neighbor not in sim_state.occupied
+        )
         
-        # Compte les coups légaux pour chaque joueur
-        my_moves = self._count_legal_moves(state, player)
-        opp_moves = self._count_legal_moves(state, opponent)
-        
-        # Si l'adversaire n'a plus de coups, on a gagné !
-        if opp_moves == 0:
-            return 10000
-        
-        # Si je n'ai plus de coups, j'ai perdu
-        if my_moves == 0:
-            return -10000
-        
-        # Sinon, on privilégie avoir plus d'options que l'adversaire
-        return my_moves - opp_moves
-    
-    def _count_legal_moves(self, state: GameState, player: int) -> int:
-        """
-        Compte le nombre de coups légaux pour un joueur.
-        
-        :param state: État du jeu
-        :param player: Le joueur
-        :return: Nombre de coups légaux
-        """
-        endpoint = state.endpoints[player]
-        if endpoint is None:
-            return 0
-        
-        count = 0
-        for neighbor in state.G[endpoint]:
-            if neighbor not in state.occupied:
-                move = Move(from_node=endpoint, to_node=neighbor)
-                if is_move_legal(state, player, move):
-                    count += 1
-        return count
+        return free_neighbors
     
     def _get_legal_moves_list(self, state: GameState, player: int) -> List[Move]:
-        """
-        Génère la liste des coups légaux pour un joueur.
-        
-        :param state: État du jeu
-        :param player: Le joueur
-        :return: Liste des coups légaux
-        """
         endpoint = state.endpoints[player]
         if endpoint is None:
             return []
@@ -138,95 +99,124 @@ class MinimaxStrategy(Strategy):
                     moves.append(move)
         return moves
     
-    def _minimax(self, state: GameState, depth: int, is_maximizing: bool, player: int) -> float:
-        """
-        Algorithme Minimax récursif.
+    def _smart_move_choice(self, state: GameState, player: int, 
+                          legal_moves: List[Move]) -> Move:
         
-        :param state: État actuel du jeu
-        :param depth: Profondeur restante à explorer
-        :param is_maximizing: True si c'est notre tour (MAX), False si c'est l'adversaire (MIN)
-        :param player: Le joueur pour qui on optimise (toujours le même = nous)
-        :return: Score évalué
-        """
-        # Condition d'arrêt : profondeur 0 ou partie terminée
-        if depth == 0:
-            return self._evaluate_state(state, player)
+        if random.random() < 0.3 or len(legal_moves) == 1:
+            return random.choice(legal_moves)
         
-        current_player = player if is_maximizing else (1 - player)
-        legal_moves = self._get_legal_moves_list(state, current_player)
+        best_score = -1
+        best_moves = []
         
-        # Si pas de coups légaux, le joueur actuel perd
-        if not legal_moves:
-            # Si c'est nous qui perdons, score très négatif
-            if is_maximizing:
-                return -10000
-            # Si c'est l'adversaire qui perd, score très positif
-            else:
-                return 10000
+        for move in legal_moves:
+            score = self._heuristic_value(state, player, move)
+            if score > best_score:
+                best_score = score
+                best_moves = [move]
+            elif score == best_score:
+                best_moves.append(move)
         
-        if is_maximizing:
-            # Niveau MAX : on cherche à maximiser le score
-            max_eval = float('-inf')
-            for move in legal_moves:
-                # Simule le coup
-                new_state = state.copy()
-                apply_move(new_state, current_player, move)
-                
-                # Évalue récursivement (c'est maintenant au tour de l'adversaire = MIN)
-                eval_score = self._minimax(new_state, depth - 1, False, player)
-                max_eval = max(max_eval, eval_score)
+        return random.choice(best_moves)
+    
+    def _simulate_game(self, state: GameState, starting_player: int, 
+                            original_player: int) -> int:
+    
+        sim_state = state.copy()
+        current_player = starting_player
+        depth = 0
+        
+        while depth < self.max_depth:
+            legal_moves = self._get_legal_moves_list(sim_state, current_player)
             
-            return max_eval
+            if not legal_moves:
+                return 1 - current_player
+            
+            move = self._smart_move_choice(sim_state, current_player, legal_moves)
+            
+            apply_move(sim_state, current_player, move)
+            
+            current_player = 1 - current_player
+            depth += 1
+        
+        len_p0 = len(sim_state.snakes[0])
+        len_p1 = len(sim_state.snakes[1])
+        
+        if len_p0 > len_p1:
+            return 0
+        elif len_p1 > len_p0:
+            return 1
         else:
-            # Niveau MIN : l'adversaire cherche à minimiser notre score
-            min_eval = float('inf')
-            for move in legal_moves:
-                # Simule le coup de l'adversaire
-                new_state = state.copy()
-                apply_move(new_state, current_player, move)
-                
-                # Évalue récursivement (retour à notre tour = MAX)
-                eval_score = self._minimax(new_state, depth - 1, True, player)
-                min_eval = min(min_eval, eval_score)
-            
-            return min_eval
+            return original_player
+    
+    def _adaptive_simulations(self, state: GameState, num_moves: int) -> int:
+        
+        total_nodes = len(state.nodes)
+        occupied = len(state.occupied)
+        game_progress = occupied / total_nodes  
+        
+        base = int(self.base_simulations * (0.5 + game_progress))
+        
+        if num_moves <= 2:
+            return int(base * 1.5)
+        elif num_moves >= 5:
+            return int(base * 0.8)
+        else:
+            return base
     
     def select_move(self, state: GameState, player: int, legal_moves: List[Move]) -> Optional[Move]:
-        """
-        Sélectionne le meilleur coup en utilisant Minimax.
-        
-        :param state: État actuel du jeu
-        :param player: Notre numéro de joueur
-        :param legal_moves: Liste des coups légaux
-        :return: Le meilleur coup trouvé
-        """
+       
         if not legal_moves:
             return None
         
-        best_move = None
-        best_score = float('-inf')
+        if len(legal_moves) == 1:
+            return legal_moves[0]
         
-        # Évalue chaque coup possible
-        for move in legal_moves:
-            # Simule le coup
-            new_state = state.copy()
-            apply_move(new_state, player, move)
+        moves_with_heuristic = [
+            (move, self._heuristic_value(state, player, move))
+            for move in legal_moves
+        ]
+        moves_with_heuristic.sort(key=lambda x: x[1], reverse=True)
+        sorted_moves = [m for m, _ in moves_with_heuristic]
+        
+        num_simulations = self._adaptive_simulations(state, len(legal_moves))
+        
+        move_stats = {}
+        best_win_rate = 0.0
+        
+        for move in sorted_moves:
+            wins = 0
+            trials = 0
             
-            # Évalue ce coup en supposant que l'adversaire joue optimalement
-            # depth-1 car on a déjà joué un coup
-            score = self._minimax(new_state, self.depth - 1, False, player)
+            for sim_num in range(num_simulations):
+                sim_state = state.copy()
+                apply_move(sim_state, player, move)
+                
+                opponent = 1 - player
+                winner = self._simulate_game(sim_state, opponent, player)
+                
+                trials += 1
+                if winner == player:
+                    wins += 1
+                
+                if sim_num >= 30:
+                    current_rate = wins / trials
+                    if current_rate < best_win_rate - 0.2:
+                        break
             
-            # Garde le meilleur coup
-            if score > best_score:
-                best_score = score
-                best_move = move
+            win_rate = wins / trials if trials > 0 else 0
+            move_stats[move] = {
+                "wins": wins,
+                "trials": trials,
+                "win_rate": win_rate
+            }
+            
+            best_win_rate = max(best_win_rate, win_rate)
+        
+        best_move = max(move_stats, key=lambda m: move_stats[m]["win_rate"])
         
         return best_move
 
 
-# Registry of available strategies
 STRATEGIES = {
-    "random": RandomStrategy,
-    "greedy": GreedyMaxDegreeStrategy,
-    "minimax": MinimaxStrategy,
+    "montecarlo": ImprovedMonteCarloStrategy,
 }

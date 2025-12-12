@@ -76,7 +76,7 @@ def draw_state(G, game, pos, ax, title=None):
 
 
 def interactive_view(G_dict, start_a, start_b,
-                     s0_name="random", s1_name="random",
+                     s0_name="montecarlo", s1_name="montecarlo",
                      pause=1):
     """
     Run a UI-based game between two strategies or two random AIs.
