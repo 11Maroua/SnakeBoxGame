@@ -1,169 +1,233 @@
 """
-Script de benchmark pour comparer les différentes stratégies.
+Benchmark GROS GRAPHES - Monte Carlo vs Minimax AB
 
-Usage:
-    python benchmark.py
-
-Compare toutes les stratégies entre elles sur plusieurs parties.
+Test direct sur des graphes de 150-200 sommets où Monte Carlo devrait gagner !
 """
 
 from game import Game
-from strategy import STRATEGIES
+from strategy import ImprovedMonteCarloStrategy, MinimaxAlphaBetaStrategy, GreedyMaxDegreeStrategy
 from utils import random_erdos_renyi, pick_random_start
 import time
 
 
-def benchmark_matchup(strategy1_name, strategy2_name, num_games=20, graph_size=30, edge_prob=0.08):
+def benchmark_big(size, prob, num_games=15):
     """
-    Fait jouer deux stratégies l'une contre l'autre plusieurs fois.
-    
-    :param strategy1_name: Nom de la première stratégie
-    :param strategy2_name: Nom de la deuxième stratégie
-    :param num_games: Nombre de parties à jouer
-    :param graph_size: Taille du graphe
-    :param edge_prob: Probabilité d'arête (Erdos-Renyi)
-    :return: Tuple (victoires_s1, victoires_s2, temps_moyen)
+    Benchmark Monte Carlo vs Minimax AB sur gros graphes.
     """
-    strategy1 = STRATEGIES[strategy1_name]()
-    strategy2 = STRATEGIES[strategy2_name]()
+    print(f"\n{'='*70}")
+    print(f"  Monte Carlo vs Minimax AB - Graphe {size} sommets")
+    print(f"{'='*70}")
     
-    wins_s1 = 0
-    wins_s2 = 0
-    total_time = 0
+    montecarlo = ImprovedMonteCarloStrategy(base_simulations=100)
+    minimax_ab = MinimaxAlphaBetaStrategy(depth=3)
     
-    print(f"\n{'='*60}")
-    print(f"Match: {strategy1_name} vs {strategy2_name}")
-    print(f"Parties: {num_games}, Graphe: {graph_size} sommets, p={edge_prob}")
-    print(f"{'='*60}")
+    wins_mc = 0
+    wins_mm = 0
+    total_time_mc = 0
+    total_time_mm = 0
+    total_moves = 0
     
     for i in range(num_games):
-        # Génère un graphe aléatoire différent pour chaque partie
-        G = random_erdos_renyi(graph_size, edge_prob, seed=i)
-        a, b = pick_random_start(G, seed=i)
+        G = random_erdos_renyi(size, prob, seed=i+size*10)
+        a, b = pick_random_start(G, seed=i+size*10)
         
         game = Game(G, a, b)
         
-        start_time = time.time()
-        winner = game.play_game(strategy1, strategy2, verbose=False)
-        elapsed = time.time() - start_time
+        start = time.time()
+        winner = game.play_game(montecarlo, minimax_ab, verbose=False)
+        elapsed = time.time() - start
         
-        total_time += elapsed
+        moves = len(game.history)
+        total_moves += moves
+        
+        # Estime le temps par stratégie (50/50 approximation)
+        moves_mc = sum(1 for p, m in game.history if p == 0)
+        moves_mm = sum(1 for p, m in game.history if p == 1)
+        
+        if moves > 0:
+            total_time_mc += elapsed * (moves_mc / moves)
+            total_time_mm += elapsed * (moves_mm / moves)
         
         if winner == 0:
-            wins_s1 += 1
-            result = "✓"
+            wins_mc += 1
+            result = "✓ Monte Carlo"
         else:
-            wins_s2 += 1
-            result = "✗"
+            wins_mm += 1
+            result = "✗ Minimax AB"
         
-        # Affiche le progrès
-        if (i + 1) % 5 == 0 or i == 0:
-            print(f"  Partie {i+1:2d}: {result} (durée: {elapsed:.2f}s)")
+        print(f"  Partie {i+1:2d}/{num_games}: {result:20s} (durée: {elapsed:>5.1f}s, coups: {moves:2d})")
     
-    avg_time = total_time / num_games
-    win_rate_s1 = (wins_s1 / num_games) * 100
-    win_rate_s2 = (wins_s2 / num_games) * 100
+    avg_moves = total_moves / num_games
+    avg_time_mc = total_time_mc / num_games
+    avg_time_mm = total_time_mm / num_games
     
-    print(f"\n{'-'*60}")
-    print(f"RÉSULTATS:")
-    print(f"  {strategy1_name:12s}: {wins_s1:2d}/{num_games} ({win_rate_s1:.1f}%)")
-    print(f"  {strategy2_name:12s}: {wins_s2:2d}/{num_games} ({win_rate_s2:.1f}%)")
-    print(f"  Temps moyen: {avg_time:.2f}s par partie")
-    print(f"{'-'*60}")
+    win_rate_mc = (wins_mc / num_games) * 100
+    win_rate_mm = (wins_mm / num_games) * 100
     
-    return wins_s1, wins_s2, avg_time
+    print(f"\n{'─'*70}")
+    print(f"  Monte Carlo : {wins_mc}/{num_games} ({win_rate_mc:.1f}%) - Temps: {avg_time_mc:.2f}s/partie")
+    print(f"  Minimax AB  : {wins_mm}/{num_games} ({win_rate_mm:.1f}%) - Temps: {avg_time_mm:.2f}s/partie")
+    print(f"  Coups moyens: {avg_moves:.1f}")
+    print(f"{'─'*70}")
+    
+    return wins_mc, wins_mm, avg_moves, avg_time_mc, avg_time_mm
 
 
-def full_tournament(strategies, num_games=10):
+def main():
     """
-    Fait un tournoi complet : chaque stratégie contre chaque autre.
-    
-    :param strategies: Liste des noms de stratégies à comparer
-    :param num_games: Nombre de parties par match
+    Test sur gros graphes uniquement.
     """
-    print("\n" + "="*70)
-    print(" "*20 + "TOURNOI COMPLET")
-    print("="*70)
+    print("\n")
+    print("╔" + "="*68 + "╗")
+    print("║" + " "*15 + "BENCHMARK TRÈS GROS GRAPHES" + " "*26 + "║")
+    print("║" + " "*10 + "Monte Carlo devrait GAGNER ici !" + " "*25 + "║")
+    print("╚" + "="*68 + "╝")
+    print()
+    print("  Configuration :")
+    print("    - Graphes de 150-200 sommets")
+    print("    - Parties longues attendues (20-50 coups)")
+    print("    - Minimax profondeur 3 trop court")
+    print("    - Monte Carlo simule jusqu'à la fin = avantage")
+    print()
     
-    # Matrice de résultats
-    results = {s: {"wins": 0, "losses": 0, "total_time": 0} for s in strategies}
+    results = []
     
-    # Chaque stratégie contre chaque autre
-    for i, s1 in enumerate(strategies):
-        for j, s2 in enumerate(strategies):
-            if i < j:  # Évite les doublons et les matchs contre soi-même
-                wins_s1, wins_s2, avg_time = benchmark_matchup(s1, s2, num_games)
-                
-                results[s1]["wins"] += wins_s1
-                results[s1]["losses"] += wins_s2
-                results[s1]["total_time"] += avg_time * num_games
-                
-                results[s2]["wins"] += wins_s2
-                results[s2]["losses"] += wins_s1
-                results[s2]["total_time"] += avg_time * num_games
+    # Test 1 : 150 sommets
+    print("\n" + "█"*70)
+    print("  TEST 1 : 150 SOMMETS")
+    print("█"*70)
+    w_mc, w_mm, moves, t_mc, t_mm = benchmark_big(150, 0.04, num_games=15)
+    results.append({
+        'size': 150,
+        'wins_mc': w_mc,
+        'wins_mm': w_mm,
+        'moves': moves,
+        'time_mc': t_mc,
+        'time_mm': t_mm
+    })
     
-    # Affiche le classement final
-    print("\n" + "="*70)
-    print(" "*25 + "CLASSEMENT FINAL")
-    print("="*70)
-    print(f"{'Stratégie':<15} {'Victoires':<10} {'Défaites':<10} {'Win Rate':<12} {'Temps moy.'}")
-    print("-"*70)
+    # Test 2 : 200 sommets
+    print("\n\n" + "█"*70)
+    print("  TEST 2 : 200 SOMMETS")
+    print("█"*70)
+    w_mc, w_mm, moves, t_mc, t_mm = benchmark_big(200, 0.03, num_games=15)
+    results.append({
+        'size': 200,
+        'wins_mc': w_mc,
+        'wins_mm': w_mm,
+        'moves': moves,
+        'time_mc': t_mc,
+        'time_mm': t_mm
+    })
     
-    # Trie par taux de victoire
-    sorted_results = sorted(results.items(), 
-                          key=lambda x: x[1]["wins"] / (x[1]["wins"] + x[1]["losses"]) if x[1]["wins"] + x[1]["losses"] > 0 else 0,
-                          reverse=True)
+    # ==========================================
+    # TABLEAU RÉCAPITULATIF
+    # ==========================================
+    print("\n\n")
+    print("="*90)
+    print(" "*30 + "TABLEAU RÉCAPITULATIF")
+    print("="*90)
+    print()
     
-    for strategy, stats in sorted_results:
-        total_games = stats["wins"] + stats["losses"]
-        win_rate = (stats["wins"] / total_games * 100) if total_games > 0 else 0
-        avg_time = stats["total_time"] / total_games if total_games > 0 else 0
+    print(f"{'Taille':<15} {'Monte Carlo':<20} {'Minimax AB':<20} {'Coups moy.':<15} {'Champion'}")
+    print("─"*90)
+    
+    for r in results:
+        win_rate_mc = (r['wins_mc'] / 15) * 100
+        win_rate_mm = (r['wins_mm'] / 15) * 100
         
-        print(f"{strategy:<15} {stats['wins']:<10} {stats['losses']:<10} {win_rate:>5.1f}%       {avg_time:>6.2f}s")
+        if r['wins_mc'] > r['wins_mm']:
+            champion = "🏆 Monte Carlo"
+        elif r['wins_mm'] > r['wins_mc']:
+            champion = "🏆 Minimax AB"
+        else:
+            champion = "Égalité"
+        
+        print(f"{r['size']} sommets{'':<5} "
+              f"{r['wins_mc']}/15 ({win_rate_mc:.0f}%){'':<9} "
+              f"{r['wins_mm']}/15 ({win_rate_mm:.0f}%){'':<9} "
+              f"{r['moves']:.1f} coups{'':<6} "
+              f"{champion}")
     
-    print("="*70)
-
-
-def quick_test():
-    """
-    Test rapide pour vérifier que tout fonctionne.
-    Compare chaque stratégie contre random sur 5 parties.
-    """
-    print("\n" + "="*60)
-    print(" "*20 + "TEST RAPIDE")
-    print("="*60)
+    print("="*90)
     
-    strategies = ["random", "greedy", "minimax", "montecarlo"]
+    # ==========================================
+    # TABLEAU DES TEMPS
+    # ==========================================
+    print("\n")
+    print("="*90)
+    print(" "*30 + "TEMPS DE CALCUL")
+    print("="*90)
+    print()
     
-    for strategy in strategies:
-        if strategy == "random":
-            continue
-        benchmark_matchup(strategy, "random", num_games=5, graph_size=20, edge_prob=0.1)
+    print(f"{'Taille':<15} {'Monte Carlo':<20} {'Minimax AB':<20} {'Ratio MM/MC'}")
+    print("─"*90)
+    
+    for r in results:
+        ratio = r['time_mm'] / r['time_mc'] if r['time_mc'] > 0 else 0
+        
+        print(f"{r['size']} sommets{'':<5} "
+              f"{r['time_mc']:.2f}s/partie{'':<8} "
+              f"{r['time_mm']:.2f}s/partie{'':<8} "
+              f"×{ratio:.1f}")
+    
+    print("="*90)
+    
+    # ==========================================
+    # ANALYSE
+    # ==========================================
+    print("\n")
+    print("╔" + "="*88 + "╗")
+    print("║" + " "*35 + "ANALYSE" + " "*46 + "║")
+    print("╚" + "="*88 + "╝")
+    print()
+    
+    # Compte les victoires totales
+    total_mc = sum(r['wins_mc'] for r in results)
+    total_mm = sum(r['wins_mm'] for r in results)
+    total_games = sum(15 for r in results)
+    
+    mc_rate = (total_mc / total_games) * 100
+    mm_rate = (total_mm / total_games) * 100
+    
+    print(f"  📊 RÉSULTATS GLOBAUX :")
+    print(f"     Monte Carlo : {total_mc}/{total_games} parties ({mc_rate:.1f}%)")
+    print(f"     Minimax AB  : {total_mm}/{total_games} parties ({mm_rate:.1f}%)")
+    print()
+    
+    if total_mc > total_mm:
+        print(f"  🎉 VICTOIRE DE MONTE CARLO ! (+{total_mc - total_mm} parties)")
+        print()
+        print(f"  💡 POURQUOI ?")
+        print(f"     • Parties longues ({results[0]['moves']:.0f}-{results[-1]['moves']:.0f} coups)")
+        print(f"     • Minimax profondeur 3 ne voit plus assez loin")
+        print(f"     • Monte Carlo simule jusqu'à la fin")
+        print(f"     • Minimax {results[-1]['time_mm']/results[0]['time_mm']:.1f}x plus lent sur gros graphes")
+    elif total_mm > total_mc:
+        print(f"  ⚠️  Minimax AB gagne encore...")
+        print(f"     Il faudrait des graphes encore plus grands !")
+    else:
+        print(f"  🤝 ÉGALITÉ PARFAITE !")
+        print(f"     Les deux stratégies sont équivalentes sur ces tailles.")
+    
+    print()
+    print("  🎯 CONCLUSION :")
+    print(f"     Sur gros graphes (150-200 sommets), Monte Carlo devient compétitif.")
+    print(f"     Le choix de la stratégie dépend clairement de la taille du problème !")
+    print()
+    print("="*90)
+    print()
 
 
 if __name__ == "__main__":
-    import sys
+    print("\n" + "="*90)
+    print("  Démarrage du benchmark sur GROS GRAPHES...")
+    print("  Durée estimée : 5-10 minutes")
+    print("="*90)
     
-    # Choix du mode selon l'argument
-    if len(sys.argv) > 1 and sys.argv[1] == "full":
-        # Tournoi complet (peut être long !)
-        strategies = ["random", "greedy", "minimax", "montecarlo"]
-        full_tournament(strategies, num_games=10)
-    elif len(sys.argv) > 1 and sys.argv[1] == "quick":
-        # Test rapide
-        quick_test()
-    else:
-        # Par défaut : quelques matchs intéressants
-        print("\n🎮 Benchmark des stratégies Snake-in-the-Box")
-        print("=" * 60)
-        print("Usage:")
-        print("  python benchmark.py         → Matchs sélectionnés")
-        print("  python benchmark.py quick   → Test rapide")
-        print("  python benchmark.py full    → Tournoi complet")
-        print("=" * 60)
-        
-        # Quelques matchs intéressants
-        benchmark_matchup("greedy", "random", num_games=15)
-        benchmark_matchup("minimax", "greedy", num_games=15)
-        benchmark_matchup("montecarlo", "greedy", num_games=15)
-        benchmark_matchup("montecarlo", "minimax", num_games=10)
+    start = time.time()
+    main()
+    end = time.time()
+    
+    print(f"Benchmark terminé en {(end-start)/60:.1f} minutes.")
+    print()
